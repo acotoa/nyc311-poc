@@ -39,6 +39,8 @@ def run_source(name, sink, settings, mode, start, end) -> dict:
     manifest["duration_s"] = round(time.time() - t0, 2)
     sink.write_json(f"_manifests/{name}/{run_id}.json", manifest)
     log.info("%s %s: %s filas, %ss", name, manifest["status"], manifest.get("rows"), manifest["duration_s"])
+    if manifest["status"] == "FAILED":
+        log.error("%s: %s\n%s", name, manifest["error"], manifest.get("traceback", ""))
     return manifest
 
 
@@ -49,6 +51,10 @@ def main(argv=None) -> int:
     p.add_argument("--start", type=date.fromisoformat)
     p.add_argument("--end", type=date.fromisoformat)
     args = p.parse_args(argv)
+    if args.mode == "backfill" and args.source in ("nyc311", "weather", "all") and not (args.start and args.end):
+        p.error("--mode backfill requiere --start y --end (YYYY-MM-DD)")
+    if args.start and args.end and args.start >= args.end:
+        p.error("--start debe ser anterior a --end")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = Settings()

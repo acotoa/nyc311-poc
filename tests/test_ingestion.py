@@ -98,3 +98,11 @@ def test_census_records(env, monkeypatch):
     recs = _read_all(root, "census")
     assert res["rows"] == 2
     assert recs[0]["borough"] == "BRONX" and recs[1]["level"] == "zcta"
+
+
+def test_cli_backfill_sin_fechas_falla_con_mensaje(capsys):
+    from ingestion.run import main
+    with pytest.raises(SystemExit) as e:
+        main(["--source", "nyc311", "--mode", "backfill"])
+    assert e.value.code == 2
+    assert "requiere --start y --end" in capsys.readouterr().err
