@@ -15,7 +15,9 @@ VAR = "B01003_001E"
 
 
 def _rows_to_records(rows: list[list], level: str, year: int) -> list[dict]:
-    header, data = rows[0], rows[1:]
+    # Delta no admite espacios en nombres de columna: se normaliza el encabezado.
+    header = ["zcta" if h == "zip code tabulation area" else h for h in rows[0]]
+    data = rows[1:]
     out = []
     for row in data:
         rec = dict(zip(header, row))

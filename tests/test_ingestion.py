@@ -98,6 +98,7 @@ def test_census_records(env, monkeypatch):
     recs = _read_all(root, "census")
     assert res["rows"] == 2
     assert recs[0]["borough"] == "BRONX" and recs[1]["level"] == "zcta"
+    assert recs[1]["zcta"] == "10001" and "zip code tabulation area" not in recs[1]
 
 
 def test_cli_backfill_sin_fechas_falla_con_mensaje(capsys):
