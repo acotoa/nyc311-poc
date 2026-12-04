@@ -87,11 +87,16 @@ def test_gold_modelo(spark):
     assert dim_l.filter("location_key = 0").count() == 1          # miembro desconocido
     # integridad referencial: toda fila del hecho tiene location en la dimensión
     assert fact.join(dim_l, "location_key", "left_anti").count() == 0
+    f1 = fact.filter("unique_key = 1").first()
     f3 = fact.filter("unique_key = 3").first()
-    assert f3.is_overdue is True and f3.created_date_key == 20261102
+    assert f1.closed_within_sla is True and f1.is_overdue is False      # cerrada en 24 h
+    assert f3.is_overdue is True and f3.closed_within_sla is None       # abierta > 7 días
+    assert f3.created_date_key == 20261102
 
     snap = gold.build_backlog_snapshot(sr, date(2026, 11, 3)).collect()
     assert sum(r.open_requests for r in snap) == 1                 # solo la solicitud 3 sigue abierta
+    snap10 = gold.build_backlog_snapshot(sr, date(2026, 11, 10)).collect()
+    assert sum(r.overdue_requests for r in snap10) == 1            # al día 10 ya superó 7 días
 
     dd = gold.build_dim_date(spark, date(2026, 11, 1), date(2026, 11, 30))
     first = dd.orderBy("date_key").first()

@@ -1,5 +1,7 @@
 # Guía de dashboards
 
+> **Plazo (SLA):** como solo ~0,4 % de las solicitudes trae fecha de vencimiento, "dentro del plazo" y "vencida" se miden contra un objetivo fijo de **7 días (168 h)** desde la creación (`SLA_HOURS` en `pipeline/gold.py`). Columnas: `closed_within_sla`, `is_overdue`.
+
 Catálogo: `workspace` · Schema: `nyc311_gold`. Ajusta si usaste otro catálogo.
 
 ---
@@ -12,7 +14,7 @@ Catálogo: `workspace` · Schema: `nyc311_gold`. Ajusta si usaste otro catálogo
 ```sql
 SELECT a.agency, b.borough,
        COUNT_IF(NOT f.is_closed)                                   AS backlog_abierto,
-       COUNT_IF(NOT f.is_closed AND f.due_ts < current_timestamp()) AS vencidas_abiertas,
+       COUNT_IF(NOT f.is_closed AND f.is_overdue)                    AS vencidas_abiertas,
        COUNT_IF(f.created_date_key = CAST(date_format(date_sub(current_date(), 1), 'yyyyMMdd') AS INT)) AS creadas_ayer,
        COUNT_IF(f.closed_date_key  = CAST(date_format(date_sub(current_date(), 1), 'yyyyMMdd') AS INT)) AS cerradas_ayer
 FROM workspace.nyc311_gold.fact_service_request f
@@ -35,7 +37,7 @@ GROUP BY ALL
 **ds_mapa** → *Point map* (lat/long), color = vencida
 ```sql
 SELECT a.agency, b.borough, p.problem, f.latitude, f.longitude,
-       CASE WHEN f.due_ts < current_timestamp() THEN 'Vencida' ELSE 'En plazo' END AS estado_plazo
+       CASE WHEN f.is_overdue THEN 'Vencida (> 7 días)' ELSE 'En plazo' END AS estado_plazo
 FROM workspace.nyc311_gold.fact_service_request f
 JOIN workspace.nyc311_gold.dim_agency a  USING (agency_key)
 JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)
@@ -47,14 +49,14 @@ LIMIT 50000
 **ds_vencidas_detalle** → *Table*
 ```sql
 SELECT f.unique_key AS solicitud, a.agency, b.borough, p.problem, p.problem_detail,
-       f.created_ts AS creada, f.due_ts AS vence,
-       ROUND((unix_timestamp(current_timestamp()) - unix_timestamp(f.due_ts)) / 86400, 1) AS dias_vencida
+       f.created_ts AS creada,
+       ROUND((unix_timestamp(current_timestamp()) - unix_timestamp(f.created_ts)) / 86400, 1) AS dias_abierta
 FROM workspace.nyc311_gold.fact_service_request f
 JOIN workspace.nyc311_gold.dim_agency a  USING (agency_key)
 JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)
 JOIN workspace.nyc311_gold.dim_problem p USING (problem_key)
-WHERE NOT f.is_closed AND f.due_ts < current_timestamp()
-ORDER BY dias_vencida DESC
+WHERE NOT f.is_closed AND f.is_overdue
+ORDER BY dias_abierta DESC
 LIMIT 500
 ```
 
@@ -103,8 +105,8 @@ K1 Mediana horas resolución =
 
 K2 % dentro del plazo =
     DIVIDE (
-        CALCULATE ( [Solicitudes], fact_service_request[closed_within_due] = TRUE () ),
-        CALCULATE ( [Solicitudes], NOT ISBLANK ( fact_service_request[closed_within_due] ) ) )
+        CALCULATE ( [Solicitudes], fact_service_request[closed_within_sla] = TRUE () ),
+        CALCULATE ( [Solicitudes], NOT ISBLANK ( fact_service_request[closed_within_sla] ) ) )
 
 K3 Backlog abierto =
     VAR ultimoCorte = MAX ( fact_backlog_snapshot[snapshot_date_key] )

@@ -12,6 +12,10 @@ from pyspark.sql import functions as F
 
 from .silver import VALID_BOROUGHS
 
+# Objetivo de servicio (SLA) en horas. El dataset trae fecha de vencimiento en solo ~0,4 %
+# de las solicitudes, así que el plazo se mide contra un objetivo fijo, parametrizable.
+SLA_HOURS = 168   # 7 días
+
 BOROUGH_KEYS = {b: i + 1 for i, b in enumerate(VALID_BOROUGHS)}   # UNSPECIFIED = 0
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
          "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -71,11 +75,12 @@ def build_dim_problem(sr: DataFrame) -> DataFrame:
                       F.coalesce("problem_detail", F.lit("(sin dato)")).alias("problem_detail")))
 
 
-def build_fact_service_request(sr: DataFrame, dim_borough: DataFrame) -> DataFrame:
-    now = F.current_timestamp()
-    overdue = (F.col("due_ts").isNotNull() & (
-        (~F.col("is_closed") & (F.col("due_ts") < now)) |
-        (F.col("closed_ts") > F.col("due_ts"))))
+def build_fact_service_request(sr: DataFrame, dim_borough: DataFrame,
+                               sla_hours: int = SLA_HOURS) -> DataFrame:
+    age_h = (F.unix_timestamp(F.current_timestamp()) - F.unix_timestamp("created_ts")) / 3600.0
+    within_sla = F.when(F.col("resolution_hours").isNotNull(), F.col("resolution_hours") <= sla_hours)
+    overdue = (F.coalesce(F.col("resolution_hours") > sla_hours, F.lit(False)) |
+               (~F.col("is_closed") & (age_h > sla_hours)))
     return (sr.join(dim_borough.select("borough", "borough_key"), "borough", "left")
               .select(
                   "unique_key",
@@ -88,6 +93,7 @@ def build_fact_service_request(sr: DataFrame, dim_borough: DataFrame) -> DataFra
                   "created_ts", "closed_ts", "due_ts",
                   F.hour("created_ts").alias("created_hour"),
                   "resolution_hours", "is_closed", "closed_within_due",
+                  within_sla.alias("closed_within_sla"),
                   overdue.alias("is_overdue"),
                   "latitude", "longitude",
               ))
@@ -99,14 +105,15 @@ def build_fact_weather_daily(weather: DataFrame, dim_borough: DataFrame) -> Data
                            "temp_max_c", "temp_min_c", "precip_mm", "snow_cm", "origin"))
 
 
-def build_backlog_snapshot(sr: DataFrame, snapshot_date: date) -> DataFrame:
+def build_backlog_snapshot(sr: DataFrame, snapshot_date: date, sla_hours: int = SLA_HOURS) -> DataFrame:
     """Foto del backlog al cierre del día: solicitudes abiertas y vencidas por agencia y borough."""
     cut = F.lit(f"{snapshot_date} 23:59:59").cast("timestamp")
     open_at_cut = (F.col("created_ts") <= cut) & (F.col("closed_ts").isNull() | (F.col("closed_ts") > cut))
     return (sr.filter(open_at_cut)
               .groupBy("agency", "borough")
               .agg(F.count(F.lit(1)).alias("open_requests"),
-                   F.sum(F.when(F.col("due_ts") < cut, 1).otherwise(0)).alias("overdue_requests"),
+                   F.sum(F.when((F.unix_timestamp(cut) - F.unix_timestamp("created_ts")) / 3600.0 > sla_hours, 1)
+                         .otherwise(0)).alias("overdue_requests"),
                    F.avg((F.unix_timestamp(cut) - F.unix_timestamp("created_ts")) / 86400.0)
                     .alias("avg_age_days"))
               .select(F.lit(int(snapshot_date.strftime("%Y%m%d"))).alias("snapshot_date_key"),

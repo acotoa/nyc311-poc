@@ -74,8 +74,8 @@ SELECT d.date, d.year_month, a.agency, a.agency_name, b.borough,
        COUNT(*)                                                     AS solicitudes_creadas,
        SUM(CASE WHEN f.is_closed THEN 1 ELSE 0 END)                 AS solicitudes_cerradas,
        PERCENTILE_APPROX(f.resolution_hours, 0.5)                   AS mediana_horas_resolucion,
-       AVG(CASE WHEN f.closed_within_due THEN 1.0
-                WHEN f.closed_within_due = false THEN 0.0 END)      AS pct_dentro_plazo,
+       AVG(CASE WHEN f.closed_within_sla THEN 1.0
+                WHEN f.closed_within_sla = false THEN 0.0 END)      AS pct_dentro_plazo,
        AVG(CASE WHEN f.is_overdue THEN 1.0 ELSE 0.0 END)            AS pct_vencidas
 FROM {G}.fact_service_request f
 JOIN {G}.dim_date d    ON f.created_date_key = d.date_key
@@ -89,8 +89,9 @@ CREATE OR REPLACE VIEW {G}.v_kpi_control_mensual AS
 SELECT d.year_month,
        COUNT(*)                                                         AS solicitudes,
        ROUND(PERCENTILE(f.resolution_hours, 0.5), 2)                    AS mediana_horas_resolucion,
-       ROUND(100 * AVG(CASE WHEN f.closed_within_due THEN 1.0
-                            WHEN f.closed_within_due = false THEN 0.0 END), 2) AS pct_dentro_plazo,
+       ROUND(100 * AVG(CASE WHEN f.closed_within_sla THEN 1.0
+                            WHEN f.closed_within_sla = false THEN 0.0 END), 2) AS pct_dentro_plazo,
+       ROUND(100 * AVG(CASE WHEN f.is_overdue THEN 1.0 ELSE 0.0 END), 2)  AS pct_vencidas,
        ROUND(1000 * COUNT(*) / MAX(t.poblacion_nyc), 2)                 AS solicitudes_por_1000_hab
 FROM {G}.fact_service_request f
 JOIN {G}.dim_date d ON f.created_date_key = d.date_key
