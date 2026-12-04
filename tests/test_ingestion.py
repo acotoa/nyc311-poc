@@ -84,8 +84,29 @@ def test_weather_records(env, monkeypatch):
     assert {r["borough"] for r in recs} == {"MANHATTAN", "BROOKLYN", "QUEENS", "BRONX", "STATEN ISLAND"}
 
 
+def test_census_sin_llave_falla_claro(env):
+    settings, sink, _ = env
+    settings.census_api_key = None
+    with pytest.raises(RuntimeError, match="CENSUS_API_KEY"):
+        census.run(sink, settings, "r5", "backfill", year=2023)
+
+
+def test_respuesta_no_json_da_error_claro(monkeypatch):
+    from ingestion import http
+
+    class R:
+        status_code, text = 200, "<html><title>Missing Key</title></html>"
+        def raise_for_status(self): pass
+        def json(self): raise ValueError("no json")
+
+    monkeypatch.setattr(http.requests, "get", lambda *a, **k: R())
+    with pytest.raises(http.NonJsonResponse, match="Missing Key"):
+        http.get_json("https://x")
+
+
 def test_census_records(env, monkeypatch):
     settings, sink, root = env
+    settings.census_api_key = "test"
 
     def fake_get(url, params):
         if params["for"].startswith("county"):

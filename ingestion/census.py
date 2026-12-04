@@ -34,7 +34,11 @@ def run(sink, settings, run_id: str, mode: str, start: date | None = None,
     # ACS 5 años se publica con ~2 años de rezago.
     year = year or (datetime.now().year - 2)
     url = f"https://api.census.gov/data/{year}/acs/acs5"
-    key = {"key": settings.census_api_key} if settings.census_api_key else {}
+    if not settings.census_api_key:
+        raise RuntimeError(
+            "Falta CENSUS_API_KEY: la API del Census exige llave. Solicítala gratis en "
+            "https://api.census.gov/data/key_signup.html y guárdala como secret del repo.")
+    key = {"key": settings.census_api_key}
     ingest_date = datetime.now(timezone.utc).date().isoformat()
 
     county = get_json(url, {"get": f"NAME,{VAR}", "for": f"county:{','.join(NYC_COUNTIES)}",

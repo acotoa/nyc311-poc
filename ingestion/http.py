@@ -6,6 +6,10 @@ import requests
 log = logging.getLogger(__name__)
 
 
+class NonJsonResponse(RuntimeError):
+    pass
+
+
 def get_json(url: str, params: dict | None = None, headers: dict | None = None,
              retries: int = 4, timeout: int = 120):
     last_err = None
@@ -15,7 +19,12 @@ def get_json(url: str, params: dict | None = None, headers: dict | None = None,
             if r.status_code in (429, 500, 502, 503, 504):
                 raise requests.HTTPError(f"HTTP {r.status_code}", response=r)
             r.raise_for_status()
-            return r.json()
+            try:
+                return r.json()
+            except ValueError:
+                # Respuesta 200 pero no JSON (p. ej. página HTML de error): no se reintenta.
+                raise NonJsonResponse(
+                    f"{url} respondió HTTP {r.status_code} sin JSON: {r.text[:300]!r}") from None
         except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as e:
             last_err = e
             wait = 2 ** attempt
