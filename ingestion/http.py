@@ -11,7 +11,7 @@ class NonJsonResponse(RuntimeError):
 
 
 def get_json(url: str, params: dict | None = None, headers: dict | None = None,
-             retries: int = 4, timeout: int = 120):
+             retries: int = 6, timeout: int = 180):
     last_err = None
     for attempt in range(1, retries + 1):
         try:
@@ -27,7 +27,7 @@ def get_json(url: str, params: dict | None = None, headers: dict | None = None,
                     f"{url} respondió HTTP {r.status_code} sin JSON: {r.text[:300]!r}") from None
         except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as e:
             last_err = e
-            wait = 2 ** attempt
+            wait = min(5 * 2 ** (attempt - 1), 90)   # 5, 10, 20, 40, 80, 90 s
             log.warning("Intento %s/%s falló (%s). Reintento en %ss", attempt, retries, e, wait)
             time.sleep(wait)
     raise RuntimeError(f"GET {url} falló tras {retries} intentos: {last_err}")

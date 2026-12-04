@@ -38,6 +38,6 @@ class Settings:
         "VOLUME_ROOT", "/Volumes/workspace/nyc311_landing/raw"))
     socrata_app_token: str | None = field(default_factory=lambda: os.getenv("SOCRATA_APP_TOKEN"))
     census_api_key: str | None = field(default_factory=lambda: os.getenv("CENSUS_API_KEY"))
-    page_size: int = field(default_factory=lambda: int(os.getenv("PAGE_SIZE", "50000")))
+    page_size: int = field(default_factory=lambda: int(os.getenv("PAGE_SIZE", "20000")))
     # Días que se vuelven a pedir en modo incremental para capturar cambios de estado.
     reprocess_days: int = field(default_factory=lambda: int(os.getenv("REPROCESS_DAYS", "3")))

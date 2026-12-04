@@ -8,10 +8,13 @@ Modos:
                (campo de sistema :updated_at), menos REPROCESS_DAYS de margen
                para capturar cambios de estado (Open -> Closed).
 """
+import logging
 from datetime import date, datetime, timedelta, timezone
 
 from .config import NYC311_COLUMNS
 from .http import get_json
+
+log = logging.getLogger(__name__)
 
 ENDPOINT = "https://data.cityofnewyork.us/resource/erm2-nwe9.json"
 SOURCE = "nyc311"
@@ -25,28 +28,35 @@ def _month_ranges(start: date, end: date):
         cur = nxt
 
 
-def build_params(where: str, limit: int, offset: int) -> dict:
+def build_params(where: str, limit: int, after_id: str | None = None) -> dict:
+    # Paginación por llave sobre el id interno de Socrata (:id). A diferencia de $offset,
+    # el costo de cada página no crece con la profundidad, lo que evita los 503/timeouts.
+    if after_id:
+        where = f"({where}) AND :id > '{after_id}'"
     return {
-        "$select": ",".join(NYC311_COLUMNS + [":updated_at"]),
+        "$select": ",".join(NYC311_COLUMNS + [":updated_at", ":id"]),
         "$where": where,
-        "$order": "unique_key",
+        "$order": ":id",
         "$limit": limit,
-        "$offset": offset,
     }
 
 
 def fetch_pages(where: str, settings):
     """Genera páginas (listas de dicts) hasta agotar el resultado."""
     headers = {"X-App-Token": settings.socrata_app_token} if settings.socrata_app_token else None
-    offset = 0
+    after_id, n = None, 0
     while True:
-        page = get_json(ENDPOINT, build_params(where, settings.page_size, offset), headers)
+        page = get_json(ENDPOINT, build_params(where, settings.page_size, after_id), headers)
         if not page:
             break
+        after_id = page[-1][":id"]
+        for rec in page:                      # :id solo sirve para paginar
+            rec.pop(":id", None)
+        n += len(page)
+        log.info("  %s filas acumuladas (%s)", f"{n:,}", where[:70])
         yield page
         if len(page) < settings.page_size:
             break
-        offset += settings.page_size
 
 
 def _write_pages(where, sink, settings, run_id, ingest_date, files, counter):

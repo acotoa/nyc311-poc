@@ -37,17 +37,24 @@ def test_month_ranges():
 
 def test_nyc311_backfill_pagina_y_watermark(env, monkeypatch):
     settings, sink, root = env
-    data = [{"unique_key": str(i), ":updated_at": f"2026-01-0{i}T00:00:00.000Z"} for i in range(1, 6)]
+    data = [{"unique_key": str(i), ":id": f"row-{i}", ":updated_at": f"2026-01-0{i}T00:00:00.000Z"}
+            for i in range(1, 6)]
 
     def fake_get(url, params, headers=None):
-        assert "complaint_type" in params["$select"]
-        off, lim = params["$offset"], params["$limit"]
-        return data[off:off + lim] if "2025-12-01" in params["$where"] else []
+        assert "complaint_type" in params["$select"] and "$offset" not in params
+        if "2025-12-01" not in params["$where"]:
+            return []
+        import re
+        m = re.search(r":id > '(row-\d+)'", params["$where"])
+        rest = [d for d in data if not m or d[":id"] > m.group(1)]
+        return [dict(d) for d in rest[:params["$limit"]]]
 
     monkeypatch.setattr(nyc311, "get_json", fake_get)
     res = nyc311.run(sink, settings, "r1", "backfill", date(2025, 12, 1), date(2026, 1, 1))
     assert res["rows"] == 5 and res["files"] == 3      # páginas de 2, 2, 1
-    assert len(_read_all(root, "nyc311")) == 5
+    recs = _read_all(root, "nyc311")
+    assert sorted(r["unique_key"] for r in recs) == ["1", "2", "3", "4", "5"]
+    assert all(":id" not in r for r in recs)
     assert sink.read_json("_state/nyc311.json")["watermark"] == "2026-01-05T00:00:00.000Z"
 
 
