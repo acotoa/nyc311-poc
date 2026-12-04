@@ -1,0 +1,73 @@
+name: ingesta-diaria
+
+on:
+  schedule:
+    - cron: "15 11 * * *"        # 11:15 UTC (05:15 Costa Rica) — después de la carga nocturna de NYC
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "nyc311 | weather | census | all"
+        default: "all"
+      mode:
+        description: "incremental | backfill"
+        default: "incremental"
+      start:
+        description: "Solo backfill (YYYY-MM-DD)"
+        required: false
+      end:
+        description: "Solo backfill (YYYY-MM-DD)"
+        required: false
+
+concurrency:
+  group: ingesta
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SINK: volume
+      VOLUME_ROOT: ${{ vars.VOLUME_ROOT || '/Volumes/workspace/nyc311_landing/raw' }}
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+      CENSUS_API_KEY: ${{ secrets.CENSUS_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Pruebas unitarias
+        run: python -m pytest -q
+
+      - name: Ingesta programada (311 + clima)
+        if: github.event_name == 'schedule'
+        run: |
+          python -m ingestion.run --source nyc311 --mode incremental
+          python -m ingestion.run --source weather --mode incremental
+
+      - name: Ingesta manual
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          ARGS="--source ${{ inputs.source }} --mode ${{ inputs.mode }}"
+          [ -n "${{ inputs.start }}" ] && ARGS="$ARGS --start ${{ inputs.start }}"
+          [ -n "${{ inputs.end }}" ] && ARGS="$ARGS --end ${{ inputs.end }}"
+          python -m ingestion.run $ARGS
+
+      # Fase 1: dispara el job de Databricks (bronze -> silver -> gold) si está configurado.
+      - name: Disparar job de transformación
+        if: success() && vars.DATABRICKS_JOB_ID != ''
+        run: |
+          python - <<'EOF'
+          import os
+          from databricks.sdk import WorkspaceClient
+          w = WorkspaceClient()
+          run = w.jobs.run_now(job_id=int(os.environ["JOB_ID"]))
+          print("Job disparado, run_id:", run.run_id)
+          EOF
+        env:
+          JOB_ID: ${{ vars.DATABRICKS_JOB_ID }}
