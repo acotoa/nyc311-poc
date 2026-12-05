@@ -33,14 +33,14 @@ GROUP BY ALL"""),
 SELECT date, agency, borough, solicitudes_creadas, solicitudes_cerradas
 FROM {G}.v_kpi_diario
 WHERE date >= date_sub(current_date(), 60) AND date < current_date()"""),
-    ds("ds_plazo_mensual", "Cumplimiento de plazo por mes (meses cerrados)", f"""
-SELECT d.year_month, a.agency, b.borough,
-       COUNT_IF(f.closed_within_sla IS NOT NULL) AS cerradas,
-       COUNT_IF(f.closed_within_sla) AS cerradas_en_plazo
-{J}
+    ds("ds_plazo_mensual", "Cumplimiento de plazo por mes (toda la ciudad, meses cerrados)", f"""
+SELECT d.year_month,
+       ROUND(100 * AVG(CASE WHEN f.closed_within_sla THEN 1.0
+                            WHEN f.closed_within_sla = false THEN 0.0 END), 2) AS pct_plazo
+FROM {G}.fact_service_request f
 JOIN {G}.dim_date d ON f.created_date_key = d.date_key
 WHERE d.date >= '2025-01-01' AND d.date < date_trunc('MONTH', current_date())
-GROUP BY ALL"""),
+GROUP BY d.year_month"""),
     ds("ds_vencidas", "Solicitudes vencidas abiertas", f"""
 SELECT f.unique_key AS solicitud, a.agency, b.borough, p.problem AS problema,
        p.problem_detail AS detalle, l.zip_code AS codigo_postal, f.created_ts AS creada,
@@ -86,8 +86,8 @@ def filt(name, col, title, datasets_):
             "spec": {"version": 2, "widgetType": "filter-multi-select",
                      "encodings": {"fields": fields}, "frame": frame(title)}}
 
-FILTERABLE = ["ds_tarjetas", "ds_backlog_problema", "ds_backlog_borough", "ds_tendencia",
-              "ds_plazo_mensual", "ds_vencidas"]
+# ds_plazo_mensual queda fuera: el % se calcula en SQL a nivel ciudad (un porcentaje no se suma entre grupos).
+FILTERABLE = ["ds_tarjetas", "ds_backlog_problema", "ds_backlog_borough", "ds_tendencia", "ds_vencidas"]
 
 layout = [
     place({"name": "titulo", "multilineTextboxSpec": {"lines": [
@@ -122,11 +122,11 @@ layout = [
                     "frame": frame("Creadas vs. cerradas por día (últimos 60 días)")}}, 3, 7, 3, 7),
     place({"name": "l_plazo",
            "queries": [q("main_query", "ds_plazo_mensual", [("year_month", "`year_month`"),
-                        ("pct_plazo", "SUM(`cerradas_en_plazo`) * 100.0 / SUM(`cerradas`)")])],
+                        ("avg(pct_plazo)", "AVG(`pct_plazo`)")])],
            "spec": {"version": 3, "widgetType": "line",
                     "encodings": {"x": {"fieldName": "year_month", "scale": {"type": "categorical"}, "displayName": "Mes"},
-                                  "y": {"fieldName": "pct_plazo", "scale": {"type": "quantitative"}, "displayName": "% cerradas en ≤ 7 días"}},
-                    "frame": frame("K2 · % cerradas en 7 días o menos", "Solo meses cerrados")}}, 0, 14, 3, 7),
+                                  "y": {"fieldName": "avg(pct_plazo)", "scale": {"type": "quantitative"}, "displayName": "% cerradas en ≤ 7 días"}},
+                    "frame": frame("K2 · % cerradas en 7 días o menos (toda la ciudad)", "Solo meses cerrados; no responde a los filtros de agencia o borough")}}, 0, 14, 3, 7),
     place({"name": "b_borough",
            "queries": [q("main_query", "ds_backlog_borough", [("borough", "`borough`"),
                         ("sum(abiertas)", "SUM(`abiertas`)"), ("sum(vencidas)", "SUM(`vencidas`)")])],

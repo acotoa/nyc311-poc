@@ -51,17 +51,15 @@
     },
     {
       "name": "ds_plazo_mensual",
-      "displayName": "Cumplimiento de plazo por mes (meses cerrados)",
+      "displayName": "Cumplimiento de plazo por mes (toda la ciudad, meses cerrados)",
       "queryLines": [
-        "SELECT d.year_month, a.agency, b.borough,\n",
-        "       COUNT_IF(f.closed_within_sla IS NOT NULL) AS cerradas,\n",
-        "       COUNT_IF(f.closed_within_sla) AS cerradas_en_plazo\n",
+        "SELECT d.year_month,\n",
+        "       ROUND(100 * AVG(CASE WHEN f.closed_within_sla THEN 1.0\n",
+        "                            WHEN f.closed_within_sla = false THEN 0.0 END), 2) AS pct_plazo\n",
         "FROM workspace.nyc311_gold.fact_service_request f\n",
-        "JOIN workspace.nyc311_gold.dim_agency a USING (agency_key)\n",
-        "JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)\n",
         "JOIN workspace.nyc311_gold.dim_date d ON f.created_date_key = d.date_key\n",
         "WHERE d.date >= '2025-01-01' AND d.date < date_trunc('MONTH', current_date())\n",
-        "GROUP BY ALL\n"
+        "GROUP BY d.year_month\n"
       ]
     },
     {
@@ -168,19 +166,6 @@
                 }
               },
               {
-                "name": "f_agency_ds_plazo_mensual",
-                "query": {
-                  "datasetName": "ds_plazo_mensual",
-                  "fields": [
-                    {
-                      "name": "agency",
-                      "expression": "`agency`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
                 "name": "f_agency_ds_vencidas",
                 "query": {
                   "datasetName": "ds_vencidas",
@@ -218,11 +203,6 @@
                     "fieldName": "agency",
                     "displayName": "Agencia",
                     "queryName": "f_agency_ds_tendencia"
-                  },
-                  {
-                    "fieldName": "agency",
-                    "displayName": "Agencia",
-                    "queryName": "f_agency_ds_plazo_mensual"
                   },
                   {
                     "fieldName": "agency",
@@ -301,19 +281,6 @@
                 }
               },
               {
-                "name": "f_borough_ds_plazo_mensual",
-                "query": {
-                  "datasetName": "ds_plazo_mensual",
-                  "fields": [
-                    {
-                      "name": "borough",
-                      "expression": "`borough`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
                 "name": "f_borough_ds_vencidas",
                 "query": {
                   "datasetName": "ds_vencidas",
@@ -351,11 +318,6 @@
                     "fieldName": "borough",
                     "displayName": "Borough",
                     "queryName": "f_borough_ds_tendencia"
-                  },
-                  {
-                    "fieldName": "borough",
-                    "displayName": "Borough",
-                    "queryName": "f_borough_ds_plazo_mensual"
                   },
                   {
                     "fieldName": "borough",
@@ -718,8 +680,8 @@
                       "expression": "`year_month`"
                     },
                     {
-                      "name": "pct_plazo",
-                      "expression": "SUM(`cerradas_en_plazo`) * 100.0 / SUM(`cerradas`)"
+                      "name": "avg(pct_plazo)",
+                      "expression": "AVG(`pct_plazo`)"
                     }
                   ],
                   "disaggregated": false
@@ -738,7 +700,7 @@
                   "displayName": "Mes"
                 },
                 "y": {
-                  "fieldName": "pct_plazo",
+                  "fieldName": "avg(pct_plazo)",
                   "scale": {
                     "type": "quantitative"
                   },
@@ -747,9 +709,9 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "K2 · % cerradas en 7 días o menos",
+                "title": "K2 · % cerradas en 7 días o menos (toda la ciudad)",
                 "showDescription": true,
-                "description": "Solo meses cerrados"
+                "description": "Solo meses cerrados; no responde a los filtros de agencia o borough"
               }
             }
           },

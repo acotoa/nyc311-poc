@@ -1,0 +1,84 @@
+createOrReplace
+
+	relationship rel_sr_created_date
+		fromColumn: fact_service_request.created_date_key
+		toColumn: dim_date.date_key
+
+	relationship rel_sr_agency
+		fromColumn: fact_service_request.agency_key
+		toColumn: dim_agency.agency_key
+
+	relationship rel_sr_problem
+		fromColumn: fact_service_request.problem_key
+		toColumn: dim_problem.problem_key
+
+	relationship rel_sr_location
+		fromColumn: fact_service_request.location_key
+		toColumn: dim_location.location_key
+
+	relationship rel_sr_borough
+		fromColumn: fact_service_request.borough_key
+		toColumn: dim_borough.borough_key
+
+	relationship rel_weather_date
+		fromColumn: fact_weather_daily.date_key
+		toColumn: dim_date.date_key
+
+	relationship rel_weather_borough
+		fromColumn: fact_weather_daily.borough_key
+		toColumn: dim_borough.borough_key
+
+	relationship rel_backlog_date
+		fromColumn: fact_backlog_snapshot.snapshot_date_key
+		toColumn: dim_date.date_key
+
+	relationship rel_backlog_agency
+		fromColumn: fact_backlog_snapshot.agency_key
+		toColumn: dim_agency.agency_key
+
+	relationship rel_backlog_borough
+		fromColumn: fact_backlog_snapshot.borough_key
+		toColumn: dim_borough.borough_key
+
+	ref table fact_service_request
+
+		measure Solicitudes = COUNTROWS(fact_service_request)
+			formatString: #,0
+
+		/// Mediana calculada en Databricks (vista gold v_kpi_control_mensual). En DirectQuery, MEDIAN fila a fila supera el limite de 1 M de filas. Nivel ciudad, por mes.
+		measure 'K1 Mediana horas resolucion' = CALCULATE(AVERAGE(v_kpi_control_mensual[mediana_horas_resolucion]), TREATAS(VALUES(dim_date[year_month]), v_kpi_control_mensual[year_month]))
+			formatString: 0.00
+
+		measure 'K2 % dentro del plazo' = DIVIDE(CALCULATE(COUNTROWS(fact_service_request), fact_service_request[closed_within_sla] = TRUE()), CALCULATE(COUNTROWS(fact_service_request), NOT ISBLANK(fact_service_request[closed_within_sla])))
+			formatString: 0.00%
+
+		measure 'K4 % vencidas' = DIVIDE(CALCULATE(COUNTROWS(fact_service_request), fact_service_request[is_overdue] = TRUE()), COUNTROWS(fact_service_request))
+			formatString: 0.00%
+
+		measure 'K5 Solicitudes por 1000 hab' = DIVIDE(COUNTROWS(fact_service_request), SUM(dim_borough[population])) * 1000
+			formatString: 0.00
+
+	ref table fact_backlog_snapshot
+
+		measure 'K3 Backlog abierto' = VAR ultimoCorte = MAX(fact_backlog_snapshot[snapshot_date_key]) RETURN CALCULATE(SUM(fact_backlog_snapshot[open_requests]), fact_backlog_snapshot[snapshot_date_key] = ultimoCorte)
+			formatString: #,0
+
+	ref table fact_weather_daily
+
+		measure 'Temp max promedio C' = AVERAGE(fact_weather_daily[temp_max_c])
+			formatString: 0.0
+
+	role 'Agencia DSNY'
+		modelPermission: read
+
+		tablePermission dim_agency = [agency] = "DSNY"
+
+	role 'Agencia NYPD'
+		modelPermission: read
+
+		tablePermission dim_agency = [agency] = "NYPD"
+
+	role 'Agencia HPD'
+		modelPermission: read
+
+		tablePermission dim_agency = [agency] = "HPD"
