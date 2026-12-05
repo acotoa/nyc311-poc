@@ -33,7 +33,7 @@ sr = spark.table(f"{S}.service_request")
 population = spark.table(f"{S}.population") if spark.catalog.tableExists(f"{S}.population") \
     else spark.createDataFrame([], "level string, acs_year int, borough string, zcta string, population bigint")
 
-save(gold.build_dim_date(spark, date(2024, 1, 1), date(2027, 12, 31)), "dim_date")
+save(gold.build_dim_date(spark, date(2020, 1, 1), date(2027, 12, 31)), "dim_date")
 save(gold.build_dim_borough(spark, population), "dim_borough")
 dim_borough = spark.table(f"{G}.dim_borough")
 save(gold.build_dim_location(sr, population, dim_borough), "dim_location")
