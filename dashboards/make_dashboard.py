@@ -14,9 +14,10 @@ datasets = [
 SELECT a.agency, b.borough,
        COUNT_IF(NOT f.is_closed) AS backlog_abierto,
        COUNT_IF(NOT f.is_closed AND f.is_overdue) AS vencidas_abiertas,
-       COUNT_IF(to_date(f.created_ts) = date_sub(current_date(), 1)) AS creadas_ayer,
-       COUNT_IF(to_date(f.closed_ts) = date_sub(current_date(), 1)) AS cerradas_ayer
+       COUNT_IF(to_date(f.created_ts) = u.ultimo_dia) AS creadas_ultimo_dia,
+       COUNT_IF(to_date(f.closed_ts) = u.ultimo_dia) AS cerradas_ultimo_dia
 {J}
+CROSS JOIN (SELECT MAX(to_date(created_ts)) AS ultimo_dia FROM {G}.fact_service_request) u
 GROUP BY ALL"""),
     ds("ds_backlog_problema", "Backlog por tipo de problema", f"""
 SELECT a.agency, b.borough, p.problem, COUNT(*) AS abiertas
@@ -102,8 +103,8 @@ layout = [
                     "frame": frame("Horas desde el último dato", "Alerta si supera 48 h")}}, 4, 2, 2, 2),
     place(counter("c_backlog", "ds_tarjetas", "backlog_abierto", "Backlog abierto"), 0, 4, 2, 3),
     place(counter("c_vencidas", "ds_tarjetas", "vencidas_abiertas", "Vencidas abiertas", "Abiertas hace más de 7 días"), 2, 4, 2, 3),
-    place(counter("c_creadas", "ds_tarjetas", "creadas_ayer", "Creadas ayer"), 4, 4, 1, 3),
-    place(counter("c_cerradas", "ds_tarjetas", "cerradas_ayer", "Cerradas ayer"), 5, 4, 1, 3),
+    place(counter("c_creadas", "ds_tarjetas", "creadas_ultimo_dia", "Creadas", "Último día con datos (NYC publica con ~1 día de rezago)"), 4, 4, 1, 3),
+    place(counter("c_cerradas", "ds_tarjetas", "cerradas_ultimo_dia", "Cerradas", "Último día con datos"), 5, 4, 1, 3),
     place({"name": "b_problema",
            "queries": [q("main_query", "ds_backlog_problema", [("problem", "`problem`"), ("sum(abiertas)", "SUM(`abiertas`)")])],
            "spec": {"version": 3, "widgetType": "bar",

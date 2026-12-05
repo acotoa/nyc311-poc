@@ -7,11 +7,12 @@
         "SELECT a.agency, b.borough,\n",
         "       COUNT_IF(NOT f.is_closed) AS backlog_abierto,\n",
         "       COUNT_IF(NOT f.is_closed AND f.is_overdue) AS vencidas_abiertas,\n",
-        "       COUNT_IF(to_date(f.created_ts) = date_sub(current_date(), 1)) AS creadas_ayer,\n",
-        "       COUNT_IF(to_date(f.closed_ts) = date_sub(current_date(), 1)) AS cerradas_ayer\n",
+        "       COUNT_IF(to_date(f.created_ts) = u.ultimo_dia) AS creadas_ultimo_dia,\n",
+        "       COUNT_IF(to_date(f.closed_ts) = u.ultimo_dia) AS cerradas_ultimo_dia\n",
         "FROM workspace.nyc311_gold.fact_service_request f\n",
         "JOIN workspace.nyc311_gold.dim_agency a USING (agency_key)\n",
         "JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)\n",
+        "CROSS JOIN (SELECT MAX(to_date(created_ts)) AS ultimo_dia FROM workspace.nyc311_gold.fact_service_request) u\n",
         "GROUP BY ALL\n"
       ]
     },
@@ -473,8 +474,8 @@
                   "datasetName": "ds_tarjetas",
                   "fields": [
                     {
-                      "name": "sum(creadas_ayer)",
-                      "expression": "SUM(`creadas_ayer`)"
+                      "name": "sum(creadas_ultimo_dia)",
+                      "expression": "SUM(`creadas_ultimo_dia`)"
                     }
                   ],
                   "disaggregated": false
@@ -486,13 +487,15 @@
               "widgetType": "counter",
               "encodings": {
                 "value": {
-                  "fieldName": "sum(creadas_ayer)",
-                  "displayName": "Creadas ayer"
+                  "fieldName": "sum(creadas_ultimo_dia)",
+                  "displayName": "Creadas"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Creadas ayer"
+                "title": "Creadas",
+                "showDescription": true,
+                "description": "Último día con datos (NYC publica con ~1 día de rezago)"
               }
             }
           },
@@ -513,8 +516,8 @@
                   "datasetName": "ds_tarjetas",
                   "fields": [
                     {
-                      "name": "sum(cerradas_ayer)",
-                      "expression": "SUM(`cerradas_ayer`)"
+                      "name": "sum(cerradas_ultimo_dia)",
+                      "expression": "SUM(`cerradas_ultimo_dia`)"
                     }
                   ],
                   "disaggregated": false
@@ -526,13 +529,15 @@
               "widgetType": "counter",
               "encodings": {
                 "value": {
-                  "fieldName": "sum(cerradas_ayer)",
-                  "displayName": "Cerradas ayer"
+                  "fieldName": "sum(cerradas_ultimo_dia)",
+                  "displayName": "Cerradas"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Cerradas ayer"
+                "title": "Cerradas",
+                "showDescription": true,
+                "description": "Último día con datos"
               }
             }
           },
