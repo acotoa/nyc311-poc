@@ -58,16 +58,28 @@ jobs:
           [ -n "${{ inputs.end }}" ] && ARGS="$ARGS --end ${{ inputs.end }}"
           python -m ingestion.run $ARGS
 
-      # Fase 1: dispara el job de Databricks (bronze -> silver -> gold) si está configurado.
+      # Dispara el job de Databricks (bronze -> silver -> gold -> dashboard + monitoreo).
+      # Usa la variable DATABRICKS_JOB_ID si existe; si no, busca el job por nombre,
+      # así un redespliegue del bundle (que puede cambiar el ID) no rompe la cadena.
       - name: Disparar job de transformación
-        if: success() && vars.DATABRICKS_JOB_ID != ''
-        run: |
-          python - <<'EOF'
-          import os
-          from databricks.sdk import WorkspaceClient
-          w = WorkspaceClient()
-          run = w.jobs.run_now(job_id=int(os.environ["JOB_ID"]))
-          print("Job disparado, run_id:", run.run_id)
-          EOF
+        if: success()
         env:
           JOB_ID: ${{ vars.DATABRICKS_JOB_ID }}
+        run: |
+          python - <<'EOF'
+          import os, sys
+          from databricks.sdk import WorkspaceClient
+          w = WorkspaceClient()
+          job_id = os.environ.get("JOB_ID") or None
+          if not job_id:
+              jobs = [j for j in w.jobs.list(expand_tasks=False)
+                      if j.settings and (j.settings.name or "").endswith("nyc311-transform")]
+              if not jobs:
+                  print("::error::No se encontró el job 'nyc311-transform'. Ejecuta 'databricks bundle deploy'.")
+                  sys.exit(1)
+              job_id = jobs[0].job_id
+              print(f"Job encontrado por nombre: {jobs[0].settings.name} (id {job_id})")
+          run = w.jobs.run_now(job_id=int(job_id))
+          print(f"Job disparado, run_id: {run.run_id}")
+          print(f"::notice::Transformación disparada (job {job_id}, run {run.run_id})")
+          EOF

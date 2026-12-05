@@ -67,7 +67,8 @@ notebooks/02_silver.py     limpieza, MERGE incremental, chequeos -> nyc311_silve
 notebooks/03_gold.py       modelo dimensional + vistas de KPIs -> nyc311_gold.*
 notebooks/04_monitoreo.py  frescura, cargas y calidad -> nyc311_ops.health_log (falla = alerta por correo)
 pipeline/                  transformaciones puras de PySpark (probadas en tests/test_pipeline.py)
-databricks.yml             Job de 4 tareas como código (Databricks Asset Bundle)
+dashboards/                dashboard operativo como código (.lvdash.json) y su generador
+databricks.yml             Job de 5 tareas + dashboard como código (Databricks Asset Bundle)
 ```
 
 ### Modelo gold (constelación de hechos)
@@ -81,15 +82,34 @@ databricks.yml             Job de 4 tareas como código (Databricks Asset Bundle
 
 Vistas: `v_kpi_diario` (dashboards) y `v_kpi_control_mensual` (cálculo de control para validar Power BI).
 
+Plazo (SLA): solo ~0,4 % de las solicitudes trae fecha de vencimiento, así que "dentro del plazo" y
+"vencida" se miden contra un objetivo fijo de 7 días (`SLA_HOURS` en `pipeline/gold.py`).
+
+### Job y dashboard
+
+```
+bronze -> silver -> gold -> dashboard   (refresca "NYC 311 — Operación diaria")
+                        \-> monitoreo   (falla a propósito si hay problemas -> correo)
+```
+
+El dashboard vive en `dashboards/nyc311_operativo.lvdash.json` (7 datasets, 13 widgets) y se despliega con el
+bundle. Para cambiarlo: edita `dashboards/make_dashboard.py` y regenera con
+`python dashboards/make_dashboard.py dashboards/nyc311_operativo.lvdash.json`, o edítalo en la interfaz y
+tráelo de vuelta con `databricks bundle generate dashboard --existing-id <id>`.
+
+La SQL warehouse se busca por nombre (`Serverless Starter Warehouse`, la de Free Edition). Si la tuya se llama
+distinto: `databricks bundle deploy --var="warehouse_id=<id>"`.
+
 ### Desplegar el Job
 
 Opción A — CLI (recomendada):
 ```bash
-databricks bundle deploy        # crea el job "[dev <usuario>] nyc311-transform"
+databricks bundle validate
+databricks bundle deploy        # crea el job "[dev <usuario>] nyc311-transform" y el dashboard
 databricks bundle run nyc311_transform
 ```
 Opción B — UI: *Workspace → Create → Git folder* con este repo, luego *Jobs → Create job* con las
-4 tareas de notebook en orden (bronze → silver → gold → monitoreo), cómputo serverless y
-notificación por correo en fallo.
+4 tareas de notebook en orden (bronze → silver → gold → monitoreo) más una tarea de tipo *Dashboard*
+después de gold, cómputo serverless y notificación por correo en fallo.
 
 Después, guarda el ID del job como variable `DATABRICKS_JOB_ID` en GitHub: la ingesta diaria lo dispara al terminar.

@@ -1,0 +1,933 @@
+{
+  "datasets": [
+    {
+      "name": "ds_tarjetas",
+      "displayName": "Tarjetas del día",
+      "queryLines": [
+        "SELECT a.agency, b.borough,\n",
+        "       COUNT_IF(NOT f.is_closed) AS backlog_abierto,\n",
+        "       COUNT_IF(NOT f.is_closed AND f.is_overdue) AS vencidas_abiertas,\n",
+        "       COUNT_IF(to_date(f.created_ts) = date_sub(current_date(), 1)) AS creadas_ayer,\n",
+        "       COUNT_IF(to_date(f.closed_ts) = date_sub(current_date(), 1)) AS cerradas_ayer\n",
+        "FROM workspace.nyc311_gold.fact_service_request f\n",
+        "JOIN workspace.nyc311_gold.dim_agency a USING (agency_key)\n",
+        "JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)\n",
+        "GROUP BY ALL\n"
+      ]
+    },
+    {
+      "name": "ds_backlog_problema",
+      "displayName": "Backlog por tipo de problema",
+      "queryLines": [
+        "SELECT a.agency, b.borough, p.problem, COUNT(*) AS abiertas\n",
+        "FROM workspace.nyc311_gold.fact_service_request f\n",
+        "JOIN workspace.nyc311_gold.dim_agency a USING (agency_key)\n",
+        "JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)\n",
+        "JOIN workspace.nyc311_gold.dim_problem p USING (problem_key)\n",
+        "WHERE NOT f.is_closed\n",
+        "GROUP BY ALL\n"
+      ]
+    },
+    {
+      "name": "ds_backlog_borough",
+      "displayName": "Backlog por borough",
+      "queryLines": [
+        "SELECT a.agency, b.borough, COUNT(*) AS abiertas, COUNT_IF(f.is_overdue) AS vencidas\n",
+        "FROM workspace.nyc311_gold.fact_service_request f\n",
+        "JOIN workspace.nyc311_gold.dim_agency a USING (agency_key)\n",
+        "JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)\n",
+        "WHERE NOT f.is_closed AND b.borough <> 'UNSPECIFIED'\n",
+        "GROUP BY ALL\n"
+      ]
+    },
+    {
+      "name": "ds_tendencia",
+      "displayName": "Creadas y cerradas por día (60 días)",
+      "queryLines": [
+        "SELECT date, agency, borough, solicitudes_creadas, solicitudes_cerradas\n",
+        "FROM workspace.nyc311_gold.v_kpi_diario\n",
+        "WHERE date >= date_sub(current_date(), 60) AND date < current_date()\n"
+      ]
+    },
+    {
+      "name": "ds_plazo_mensual",
+      "displayName": "Cumplimiento de plazo por mes (meses cerrados)",
+      "queryLines": [
+        "SELECT d.year_month, a.agency, b.borough,\n",
+        "       COUNT_IF(f.closed_within_sla IS NOT NULL) AS cerradas,\n",
+        "       COUNT_IF(f.closed_within_sla) AS cerradas_en_plazo\n",
+        "FROM workspace.nyc311_gold.fact_service_request f\n",
+        "JOIN workspace.nyc311_gold.dim_agency a USING (agency_key)\n",
+        "JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)\n",
+        "JOIN workspace.nyc311_gold.dim_date d ON f.created_date_key = d.date_key\n",
+        "WHERE d.date >= '2025-01-01' AND d.date < date_trunc('MONTH', current_date())\n",
+        "GROUP BY ALL\n"
+      ]
+    },
+    {
+      "name": "ds_vencidas",
+      "displayName": "Solicitudes vencidas abiertas",
+      "queryLines": [
+        "SELECT f.unique_key AS solicitud, a.agency, b.borough, p.problem AS problema,\n",
+        "       p.problem_detail AS detalle, l.zip_code AS codigo_postal, f.created_ts AS creada,\n",
+        "       ROUND((unix_timestamp(current_timestamp()) - unix_timestamp(f.created_ts)) / 86400, 1) AS dias_abierta\n",
+        "FROM workspace.nyc311_gold.fact_service_request f\n",
+        "JOIN workspace.nyc311_gold.dim_agency a USING (agency_key)\n",
+        "JOIN workspace.nyc311_gold.dim_borough b USING (borough_key)\n",
+        "JOIN workspace.nyc311_gold.dim_problem p USING (problem_key)\n",
+        "JOIN workspace.nyc311_gold.dim_location l USING (location_key)\n",
+        "WHERE NOT f.is_closed AND f.is_overdue\n"
+      ]
+    },
+    {
+      "name": "ds_frescura",
+      "displayName": "Frescura",
+      "queryLines": [
+        "SELECT MAX(created_ts) AS ultimo_dato,\n",
+        "       ROUND((unix_timestamp(current_timestamp()) - unix_timestamp(MAX(created_ts))) / 3600, 1) AS horas\n",
+        "FROM workspace.nyc311_gold.fact_service_request\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "operacion",
+      "displayName": "Operación diaria",
+      "layout": [
+        {
+          "widget": {
+            "name": "titulo",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## NYC 311 — Operación diaria\n",
+                "Backlog, solicitudes vencidas (más de 7 días abiertas) y tendencia. Se actualiza cada madrugada con el Job `nyc311-transform`."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_agency",
+            "queries": [
+              {
+                "name": "f_agency_ds_tarjetas",
+                "query": {
+                  "datasetName": "ds_tarjetas",
+                  "fields": [
+                    {
+                      "name": "agency",
+                      "expression": "`agency`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_agency_ds_backlog_problema",
+                "query": {
+                  "datasetName": "ds_backlog_problema",
+                  "fields": [
+                    {
+                      "name": "agency",
+                      "expression": "`agency`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_agency_ds_backlog_borough",
+                "query": {
+                  "datasetName": "ds_backlog_borough",
+                  "fields": [
+                    {
+                      "name": "agency",
+                      "expression": "`agency`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_agency_ds_tendencia",
+                "query": {
+                  "datasetName": "ds_tendencia",
+                  "fields": [
+                    {
+                      "name": "agency",
+                      "expression": "`agency`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_agency_ds_plazo_mensual",
+                "query": {
+                  "datasetName": "ds_plazo_mensual",
+                  "fields": [
+                    {
+                      "name": "agency",
+                      "expression": "`agency`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_agency_ds_vencidas",
+                "query": {
+                  "datasetName": "ds_vencidas",
+                  "fields": [
+                    {
+                      "name": "agency",
+                      "expression": "`agency`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "agency",
+                    "displayName": "Agencia",
+                    "queryName": "f_agency_ds_tarjetas"
+                  },
+                  {
+                    "fieldName": "agency",
+                    "displayName": "Agencia",
+                    "queryName": "f_agency_ds_backlog_problema"
+                  },
+                  {
+                    "fieldName": "agency",
+                    "displayName": "Agencia",
+                    "queryName": "f_agency_ds_backlog_borough"
+                  },
+                  {
+                    "fieldName": "agency",
+                    "displayName": "Agencia",
+                    "queryName": "f_agency_ds_tendencia"
+                  },
+                  {
+                    "fieldName": "agency",
+                    "displayName": "Agencia",
+                    "queryName": "f_agency_ds_plazo_mensual"
+                  },
+                  {
+                    "fieldName": "agency",
+                    "displayName": "Agencia",
+                    "queryName": "f_agency_ds_vencidas"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Agencia"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "f_borough",
+            "queries": [
+              {
+                "name": "f_borough_ds_tarjetas",
+                "query": {
+                  "datasetName": "ds_tarjetas",
+                  "fields": [
+                    {
+                      "name": "borough",
+                      "expression": "`borough`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_borough_ds_backlog_problema",
+                "query": {
+                  "datasetName": "ds_backlog_problema",
+                  "fields": [
+                    {
+                      "name": "borough",
+                      "expression": "`borough`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_borough_ds_backlog_borough",
+                "query": {
+                  "datasetName": "ds_backlog_borough",
+                  "fields": [
+                    {
+                      "name": "borough",
+                      "expression": "`borough`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_borough_ds_tendencia",
+                "query": {
+                  "datasetName": "ds_tendencia",
+                  "fields": [
+                    {
+                      "name": "borough",
+                      "expression": "`borough`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_borough_ds_plazo_mensual",
+                "query": {
+                  "datasetName": "ds_plazo_mensual",
+                  "fields": [
+                    {
+                      "name": "borough",
+                      "expression": "`borough`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_borough_ds_vencidas",
+                "query": {
+                  "datasetName": "ds_vencidas",
+                  "fields": [
+                    {
+                      "name": "borough",
+                      "expression": "`borough`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "borough",
+                    "displayName": "Borough",
+                    "queryName": "f_borough_ds_tarjetas"
+                  },
+                  {
+                    "fieldName": "borough",
+                    "displayName": "Borough",
+                    "queryName": "f_borough_ds_backlog_problema"
+                  },
+                  {
+                    "fieldName": "borough",
+                    "displayName": "Borough",
+                    "queryName": "f_borough_ds_backlog_borough"
+                  },
+                  {
+                    "fieldName": "borough",
+                    "displayName": "Borough",
+                    "queryName": "f_borough_ds_tendencia"
+                  },
+                  {
+                    "fieldName": "borough",
+                    "displayName": "Borough",
+                    "queryName": "f_borough_ds_plazo_mensual"
+                  },
+                  {
+                    "fieldName": "borough",
+                    "displayName": "Borough",
+                    "queryName": "f_borough_ds_vencidas"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Borough"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "frescura",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_frescura",
+                  "fields": [
+                    {
+                      "name": "max(horas)",
+                      "expression": "MAX(`horas`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(horas)",
+                  "displayName": "Horas desde el último dato"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Horas desde el último dato",
+                "showDescription": true,
+                "description": "Alerta si supera 48 h"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_backlog",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_tarjetas",
+                  "fields": [
+                    {
+                      "name": "sum(backlog_abierto)",
+                      "expression": "SUM(`backlog_abierto`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(backlog_abierto)",
+                  "displayName": "Backlog abierto"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Backlog abierto"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_vencidas",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_tarjetas",
+                  "fields": [
+                    {
+                      "name": "sum(vencidas_abiertas)",
+                      "expression": "SUM(`vencidas_abiertas`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(vencidas_abiertas)",
+                  "displayName": "Vencidas abiertas"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Vencidas abiertas",
+                "showDescription": true,
+                "description": "Abiertas hace más de 7 días"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_creadas",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_tarjetas",
+                  "fields": [
+                    {
+                      "name": "sum(creadas_ayer)",
+                      "expression": "SUM(`creadas_ayer`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(creadas_ayer)",
+                  "displayName": "Creadas ayer"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creadas ayer"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 4,
+            "width": 1,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_cerradas",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_tarjetas",
+                  "fields": [
+                    {
+                      "name": "sum(cerradas_ayer)",
+                      "expression": "SUM(`cerradas_ayer`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(cerradas_ayer)",
+                  "displayName": "Cerradas ayer"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cerradas ayer"
+              }
+            }
+          },
+          "position": {
+            "x": 5,
+            "y": 4,
+            "width": 1,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "b_problema",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_backlog_problema",
+                  "fields": [
+                    {
+                      "name": "problem",
+                      "expression": "`problem`"
+                    },
+                    {
+                      "name": "sum(abiertas)",
+                      "expression": "SUM(`abiertas`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(abiertas)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Solicitudes abiertas"
+                },
+                "y": {
+                  "fieldName": "problem",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Tipo de problema"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Backlog por tipo de problema"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 3,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "l_tendencia",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_tendencia",
+                  "fields": [
+                    {
+                      "name": "date",
+                      "expression": "`date`"
+                    },
+                    {
+                      "name": "sum(solicitudes_creadas)",
+                      "expression": "SUM(`solicitudes_creadas`)"
+                    },
+                    {
+                      "name": "sum(solicitudes_cerradas)",
+                      "expression": "SUM(`solicitudes_cerradas`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "date",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Fecha"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "fields": [
+                    {
+                      "fieldName": "sum(solicitudes_creadas)",
+                      "displayName": "Creadas"
+                    },
+                    {
+                      "fieldName": "sum(solicitudes_cerradas)",
+                      "displayName": "Cerradas"
+                    }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Creadas vs. cerradas por día (últimos 60 días)"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 7,
+            "width": 3,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "l_plazo",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_plazo_mensual",
+                  "fields": [
+                    {
+                      "name": "year_month",
+                      "expression": "`year_month`"
+                    },
+                    {
+                      "name": "pct_plazo",
+                      "expression": "SUM(`cerradas_en_plazo`) * 100.0 / SUM(`cerradas`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "year_month",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Mes"
+                },
+                "y": {
+                  "fieldName": "pct_plazo",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "% cerradas en ≤ 7 días"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "K2 · % cerradas en 7 días o menos",
+                "showDescription": true,
+                "description": "Solo meses cerrados"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 3,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "b_borough",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_backlog_borough",
+                  "fields": [
+                    {
+                      "name": "borough",
+                      "expression": "`borough`"
+                    },
+                    {
+                      "name": "sum(abiertas)",
+                      "expression": "SUM(`abiertas`)"
+                    },
+                    {
+                      "name": "sum(vencidas)",
+                      "expression": "SUM(`vencidas`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "borough",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Borough"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "fields": [
+                    {
+                      "fieldName": "sum(abiertas)",
+                      "displayName": "Abiertas"
+                    },
+                    {
+                      "fieldName": "sum(vencidas)",
+                      "displayName": "Vencidas"
+                    }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Backlog y vencidas por borough"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 14,
+            "width": 3,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "t_vencidas",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_vencidas",
+                  "fields": [
+                    {
+                      "name": "solicitud",
+                      "expression": "`solicitud`"
+                    },
+                    {
+                      "name": "agency",
+                      "expression": "`agency`"
+                    },
+                    {
+                      "name": "borough",
+                      "expression": "`borough`"
+                    },
+                    {
+                      "name": "problema",
+                      "expression": "`problema`"
+                    },
+                    {
+                      "name": "detalle",
+                      "expression": "`detalle`"
+                    },
+                    {
+                      "name": "codigo_postal",
+                      "expression": "`codigo_postal`"
+                    },
+                    {
+                      "name": "creada",
+                      "expression": "`creada`"
+                    },
+                    {
+                      "name": "dias_abierta",
+                      "expression": "`dias_abierta`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "solicitud",
+                    "displayName": "Solicitud"
+                  },
+                  {
+                    "fieldName": "agency",
+                    "displayName": "Agencia"
+                  },
+                  {
+                    "fieldName": "borough",
+                    "displayName": "Borough"
+                  },
+                  {
+                    "fieldName": "problema",
+                    "displayName": "Problema"
+                  },
+                  {
+                    "fieldName": "detalle",
+                    "displayName": "Detalle"
+                  },
+                  {
+                    "fieldName": "codigo_postal",
+                    "displayName": "Código postal"
+                  },
+                  {
+                    "fieldName": "creada",
+                    "displayName": "Creada"
+                  },
+                  {
+                    "fieldName": "dias_abierta",
+                    "displayName": "Días abierta"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Solicitudes vencidas abiertas",
+                "showDescription": true,
+                "description": "Ordene por «Días abierta» para priorizar"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 21,
+            "width": 6,
+            "height": 9
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    }
+  ]
+}

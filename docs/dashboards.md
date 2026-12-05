@@ -8,7 +8,13 @@ Catálogo: `workspace` · Schema: `nyc311_gold`. Ajusta si usaste otro catálogo
 
 ## 1. Dashboard operativo — Databricks AI/BI
 
-*Dashboards → Create dashboard → pestaña Data → "Create from SQL"*. Crea estos 6 datasets y luego los visuales.
+**Ya viene como código:** `dashboards/nyc311_operativo.lvdash.json` se despliega con `databricks bundle deploy`
+(aparece como «[dev <usuario>] NYC 311 — Operación diaria») y la tarea `dashboard` del Job lo refresca en cada
+corrida. Contiene: filtros de agencia y borough, horas desde el último dato, 4 tarjetas (backlog, vencidas,
+creadas y cerradas ayer), backlog por tipo de problema, creadas vs. cerradas (60 días), K2 mensual (meses
+cerrados), backlog por borough y tabla de vencidas.
+
+Las consultas de abajo quedan como referencia, por si prefieres armarlo a mano.
 
 **ds_tarjetas** → 4 visuales tipo *Counter*
 ```sql

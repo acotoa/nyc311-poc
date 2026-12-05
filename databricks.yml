@@ -1,4 +1,4 @@
-# Databricks Asset Bundle: define el Job de transformación como código.
+# Databricks Asset Bundle: Job de transformación + dashboard operativo como código.
 # Despliegue:  databricks bundle deploy   (usa DATABRICKS_HOST / DATABRICKS_TOKEN)
 bundle:
   name: nyc311-poc
@@ -6,8 +6,18 @@ bundle:
 variables:
   catalog:
     default: workspace
+  warehouse_id:
+    description: SQL warehouse que ejecuta el dashboard
+    lookup:
+      warehouse: "Serverless Starter Warehouse"   # nombre por defecto en Free Edition
 
 resources:
+  dashboards:
+    nyc311_operativo:
+      display_name: "NYC 311 — Operación diaria"
+      file_path: ./dashboards/nyc311_operativo.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+
   jobs:
     nyc311_transform:
       name: nyc311-transform
@@ -30,6 +40,13 @@ resources:
           notebook_task:
             notebook_path: ./notebooks/03_gold.py
             base_parameters: { catalog: "${var.catalog}" }
+        # Refresca el dashboard con los datos recién cargados. Depende de gold y no de
+        # monitoreo, para que el dashboard se actualice aunque el monitoreo dispare una alerta.
+        - task_key: dashboard
+          depends_on: [{ task_key: gold }]
+          dashboard_task:
+            dashboard_id: ${resources.dashboards.nyc311_operativo.id}
+            warehouse_id: ${var.warehouse_id}
         - task_key: monitoreo
           depends_on: [{ task_key: gold }]
           notebook_task:
